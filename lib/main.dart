@@ -1,456 +1,119 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'aesthetic_screen.dart';
+import 'auth_screen.dart';
+import 'database.dart';
+import 'models.dart';
+import 'theme.dart';
+import 'theme_prefs.dart';
+import 'wardrobe_screen.dart';
 
-void main() {
-  runApp(const Lab22App());
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  db = await AppDatabase.open();
+  final initialDarkMode = await ThemePrefs.loadThemeMode();
+  runApp(StyleApp(initialDarkMode: initialDarkMode));
 }
 
-class Lab22App extends StatelessWidget {
-  const Lab22App({super.key});
+class StyleApp extends StatefulWidget {
+  const StyleApp({super.key, this.initialDarkMode = true});
+  final bool initialDarkMode;
 
   @override
-  Widget build(BuildContext context) {
-    return MaterialApp(
-      debugShowCheckedModeBanner: false,
-      title: 'CSS3344 Lab 02',
-      theme: ThemeData(
-        useMaterial3: true,
-        colorSchemeSeed: Colors.indigo,
-      ),
-      home: const PickersScreen(),
-    );
+  State<StyleApp> createState() => _StyleAppState();
+}
+
+class _StyleAppState extends State<StyleApp> {
+  User? _user;
+  bool _changingStyle = false;
+  late bool _isDarkMode;
+
+  @override
+  void initState() {
+    super.initState();
+    _isDarkMode = widget.initialDarkMode;
   }
-}
 
-class PickersScreen extends StatefulWidget {
-  const PickersScreen({super.key});
-
-  @override
-  State<PickersScreen> createState() => _PickersScreenState();
-}
-
-class _PickersScreenState extends State<PickersScreen> {
-  DateTime _selectedDate = DateTime(2026, 10, 28);
-  String _selectedHouse = 'Slytherin';
-
-  final List<String> _houses = [
-    'Gryffindor',
-    'Slytherin',
-    'Ravenclaw',
-    'Hufflepuff',
-  ];
-
-  // 1. Material Date Picker Dialog
-  Future<void> _selectMaterialDate(BuildContext context) async {
-    final DateTime? picked = await showDatePicker(
-      context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(1950),
-      lastDate: DateTime(2030),
-    );
-    if (picked != null) {
-      setState(() {
-        _selectedDate = picked;
+  void _onLogin(User u) => setState(() {
+        _user = u;
+        _changingStyle = false;
       });
+
+  void _onAestheticSaved(String id) => setState(() {
+        _user = User(_user!.id, _user!.email, id);
+        _changingStyle = false;
+      });
+
+  void _logout() => setState(() => _user = null);
+
+  void _toggleTheme() {
+    setState(() {
+      _isDarkMode = !_isDarkMode;
+    });
+    ThemePrefs.saveThemeMode(_isDarkMode);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final a = aestheticById(_user?.aesthetic);
+    final accent = a == null ? AppColors.brand : Color(a.color);
+
+    // Which screen to show: login -> picker -> wardrobe.
+    Widget screen;
+    if (_user == null) {
+      screen = AuthScreen(onLogin: _onLogin);
+    } else if (_user!.aesthetic == null || _changingStyle) {
+      screen = AestheticPickerScreen(
+        user: _user!,
+        onSaved: _onAestheticSaved,
+        onCancel: _user!.aesthetic == null
+            ? null
+            : () => setState(() => _changingStyle = false),
+        onLogout: _logout,
+      );
+    } else {
+      screen = WardrobeScreen(
+        // New key when the style changes, so the wardrobe reloads.
+        key: ValueKey('${_user!.id}-${_user!.aesthetic}'),
+        user: _user!,
+        onChangeStyle: () => setState(() => _changingStyle = true),
+        onLogout: _logout,
+        isDarkMode: _isDarkMode,
+        onToggleTheme: _toggleTheme,
+      );
     }
-  }
 
-  // 2. Cupertino Date Picker in Bottom Sheet
-  void _showCupertinoDatePicker(BuildContext context) {
-    showCupertinoModalPopup(
-      context: context,
-      builder: (_) => Container(
-        height: 260,
-        color: CupertinoColors.systemBackground.resolveFrom(context),
-        child: Column(
-          children: [
-            Container(
-              alignment: Alignment.centerRight,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: CupertinoButton(
-                padding: EdgeInsets.zero,
-                child: const Text('Done'),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ),
-            Expanded(
-              child: CupertinoDatePicker(
-                mode: CupertinoDatePickerMode.date,
-                initialDateTime: _selectedDate,
-                onDateTimeChanged: (DateTime newDate) {
-                  setState(() => _selectedDate = newDate);
-                },
-              ),
-            ),
-          ],
+    return MaterialApp(
+      title: 'StyleTS',
+      debugShowCheckedModeBanner: false,
+      theme: appTheme(accent, isDark: _isDarkMode),
+      // Status-bar icons (Android).
+      builder: (context, child) => AnnotatedRegion<SystemUiOverlayStyle>(
+        value: SystemUiOverlayStyle.light.copyWith(
+          statusBarColor: Colors.transparent,
+          systemNavigationBarColor:
+              _isDarkMode ? AppColors.bg : const Color(0xFFF5F5F8),
+          systemNavigationBarIconBrightness:
+              _isDarkMode ? Brightness.light : Brightness.dark,
         ),
+        child: child!,
       ),
-    );
-  }
-
-  // 3. Cupertino Wheel Picker in Bottom Sheet
-  void _showCupertinoHousePicker(BuildContext context) {
-    int initialIndex = _houses.indexOf(_selectedHouse);
-    if (initialIndex == -1) initialIndex = 0;
-
-    showCupertinoModalPopup(
-      context: context,
-      builder: (_) => Container(
-        height: 260,
-        color: CupertinoColors.systemBackground.resolveFrom(context),
-        child: Column(
-          children: [
-            Container(
-              alignment: Alignment.centerRight,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: CupertinoButton(
-                padding: EdgeInsets.zero,
-                child: const Text('Done'),
-                onPressed: () => Navigator.of(context).pop(),
-              ),
-            ),
-            Expanded(
-              child: CupertinoPicker(
-                itemExtent: 36,
-                scrollController:
-                FixedExtentScrollController(initialItem: initialIndex),
-                onSelectedItemChanged: (int index) {
-                  setState(() => _selectedHouse = _houses[index]);
-                },
-                children:
-                _houses.map((house) => Center(child: Text(house))).toList(),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final dateStr =
-        "${_selectedDate.year}-${_selectedDate.month.toString().padLeft(2, '0')}-${_selectedDate.day.toString().padLeft(2, '0')}";
-
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('CSS3344 Mobile App Dev - Lab 02'),
-        centerTitle: true,
-        backgroundColor: const Color(0xFF000000),
-      ),
-      body: OrientationBuilder(
-        builder: (context, orientation) {
-          return orientation == Orientation.portrait
-              ? _buildPortraitView(dateStr)
-              : _buildLandscapeView(dateStr);
-        },
-      ),
-    );
-  }
-
-  // Portrait Mode
-  Widget _buildPortraitView(String dateStr) {
-    return ListView(
-      padding: const EdgeInsets.all(16.0),
-      children: [
-        const StudentProfileCard(),
-        const SizedBox(height: 16),
-        const TitleSection(
-          name: 'University of Technology Sarawak',
-          location: 'Sibu, Sarawak, Malaysia',
-          starCount: 45,
-        ),
-        const SizedBox(height: 16),
-        const ImageSection(imagePath: 'Asset/Image.png'),
-        const SizedBox(height: 16),
-        _buildPickersCard(dateStr),
-      ],
-    );
-  }
-
-  // Landscape Mode
-  Widget _buildLandscapeView(String dateStr) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Expanded(
-          child: SingleChildScrollView(
-            padding: EdgeInsets.all(16.0),
-            child: StudentProfileCard(),
+      // Screens fade and slide in when they change.
+      home: AnimatedSwitcher(
+        duration: const Duration(milliseconds: 350),
+        switchInCurve: Curves.easeOutCubic,
+        switchOutCurve: Curves.easeInCubic,
+        transitionBuilder: (child, animation) => FadeTransition(
+          opacity: animation,
+          child: SlideTransition(
+            position: Tween(
+              begin: const Offset(0, 0.03),
+              end: Offset.zero,
+            ).animate(animation),
+            child: child,
           ),
         ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(16.0),
-            children: [
-              const TitleSection(
-                name: 'University of Technology Sarawak',
-                location: 'Sibu, Sarawak, Malaysia',
-                starCount: 45,
-              ),
-              const SizedBox(height: 16),
-              const ImageSection(imagePath: 'Asset/Image.png'),
-              const SizedBox(height: 16),
-              _buildPickersCard(dateStr),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  // Interactive Pickers Section Container
-  Widget _buildPickersCard(String dateStr) {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(20.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text(
-              'Interactive Pickers (Lab 2.2)',
-              style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Selected Date: $dateStr',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-            ),
-            const SizedBox(height: 4),
-            Row(
-              children: [
-                const Text(
-                  'Selected House: ',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                ),
-                Text(
-                  _selectedHouse,
-                  style: const TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.bold,
-                    color: Colors.indigo,
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 20),
-
-            // 1. Material Date Picker Button
-            OutlinedButton.icon(
-              onPressed: () => _selectMaterialDate(context),
-              icon: const Icon(Icons.calendar_month, size: 18),
-              label: const Text('Material Date Picker'),
-              style: OutlinedButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-
-            // 2. Cupertino Date Picker Button
-            OutlinedButton.icon(
-              onPressed: () => _showCupertinoDatePicker(context),
-              icon: const Icon(CupertinoIcons.calendar, size: 18),
-              label: const Text('Cupertino Date Picker (Modal Sheet)'),
-              style: OutlinedButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-              ),
-            ),
-            const SizedBox(height: 16),
-
-            // 3. Material Dropdown
-            Row(
-              children: [
-                const Text(
-                  'Material Dropdown: ',
-                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                ),
-                const SizedBox(width: 8),
-                DropdownButton<String>(
-                  value: _houses.contains(_selectedHouse)
-                      ? _selectedHouse
-                      : _houses.first,
-                  items: _houses.map((String house) {
-                    return DropdownMenuItem<String>(
-                      value: house,
-                      child: Text(house),
-                    );
-                  }).toList(),
-                  onChanged: (String? newValue) {
-                    if (newValue != null) {
-                      setState(() => _selectedHouse = newValue);
-                    }
-                  },
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-
-            // 4. Cupertino House Wheel Picker Button
-            OutlinedButton.icon(
-              onPressed: () => _showCupertinoHousePicker(context),
-              icon: const Icon(CupertinoIcons.list_bullet, size: 18),
-              label: const Text('Cupertino House Wheel Picker'),
-              style: OutlinedButton.styleFrom(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                ),
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-// ---------------- Decomposed Components ----------------
-
-class StudentProfileCard extends StatelessWidget {
-  const StudentProfileCard({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      elevation: 4,
-      color: const Color(0xFF00E9FF),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(24.0),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: const [
-            CircleAvatar(
-              radius: 35,
-              backgroundImage: AssetImage('Asset/Profile.jpeg'),
-            ),
-            SizedBox(height: 14),
-            Text(
-              'Wong Sze Yuan',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.bold,
-                letterSpacing: 0.5,
-                color: Colors.black,
-              ),
-            ),
-            SizedBox(height: 5),
-            Text(
-              'Student ID: BCS24090056',
-              style: TextStyle(
-                fontSize: 8,
-                color: Colors.black87,
-              ),
-            ),
-            Divider(height: 20, thickness: 1, color: Colors.white24),
-            Text(
-              'Personal Life Goal / Quote:',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colors.black,
-              ),
-            ),
-            SizedBox(height: 6),
-            Text(
-              '"Develop trending mobile games"',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 8,
-                fontStyle: FontStyle.italic,
-                color: Colors.black87,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class TitleSection extends StatelessWidget {
-  final String name;
-  final String location;
-  final int starCount;
-
-  const TitleSection({
-    super.key,
-    required this.name,
-    required this.location,
-    required this.starCount,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.center,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                name,
-                style: const TextStyle(
-                  fontWeight: FontWeight.bold,
-                  fontSize: 14,
-                  height: 1.2,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                location,
-                style: const TextStyle(
-                  color: Colors.indigo,
-                  fontSize: 12,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Icon(Icons.star, color: Colors.indigo.shade300, size: 20),
-        const SizedBox(width: 4),
-        Text(
-          '$starCount',
-          style: const TextStyle(fontSize: 13, color: Colors.grey),
-        ),
-      ],
-    );
-  }
-}
-
-class ImageSection extends StatelessWidget {
-  final String imagePath;
-
-  const ImageSection({super.key, required this.imagePath});
-
-  @override
-  Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(16),
-      child: Image.asset(
-        imagePath,
-        height: 120,
-        width: double.infinity,
-        fit: BoxFit.cover,
-        errorBuilder: (context, error, stackTrace) {
-          return Container(
-            height: 120,
-            color: Colors.indigo.shade100,
-            child: const Center(
-              child: Icon(Icons.image, size: 50, color: Colors.indigo),
-            ),
-          );
-        },
+        child: screen,
       ),
     );
   }
